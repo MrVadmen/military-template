@@ -1,4 +1,5 @@
 ﻿package ua.edu.viti.military.service;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,18 +11,59 @@ import ua.edu.viti.military.exception.*;
 import ua.edu.viti.military.repository.*;
 import java.util.List;
 import java.util.stream.Collectors;
-@Service @RequiredArgsConstructor
+
+@Service
+@RequiredArgsConstructor
 public class SupplyItemService {
     private final SupplyItemRepository itemRepository;
     private final SupplyCategoryRepository categoryRepository;
+
     @Transactional
     public SupplyItemResponseDTO create(SupplyItemCreateDTO dto) {
         if (itemRepository.existsByBatchNumber(dto.getBatchNumber())) {
-            throw new DuplicateResourceException("Партія вже існує");
+            throw new DuplicateResourceException("Партія з таким номером вже існує");
         }
+        SupplyItem item = new SupplyItem();
+        item.setStatus(ItemStatus.IN_STOCK);
+        updateEntityFromDto(item, dto);
+        return toDTO(itemRepository.save(item));
+    }
+
+    public List<SupplyItemResponseDTO> getAll() {
+        return itemRepository.findAll().stream().map(this::toDTO).collect(Collectors.toList());
+    }
+
+    public SupplyItemResponseDTO getById(Long id) {
+        SupplyItem item = itemRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Майно з ID " + id + " не знайдено"));
+        return toDTO(item);
+    }
+
+    @Transactional
+    public SupplyItemResponseDTO update(Long id, SupplyItemCreateDTO dto) {
+        SupplyItem item = itemRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Майно не знайдено"));
+
+        if (!item.getBatchNumber().equals(dto.getBatchNumber()) && itemRepository.existsByBatchNumber(dto.getBatchNumber())) {
+            throw new DuplicateResourceException("Номер партії вже зайнятий");
+        }
+
+        updateEntityFromDto(item, dto);
+        return toDTO(itemRepository.save(item));
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        if (!itemRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Майно не знайдено");
+        }
+        itemRepository.deleteById(id);
+    }
+
+    private void updateEntityFromDto(SupplyItem item, SupplyItemCreateDTO dto) {
         SupplyCategory category = categoryRepository.findById(dto.getCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Категорію не знайдено"));
-        SupplyItem item = new SupplyItem();
+        
         item.setName(dto.getName());
         item.setBatchNumber(dto.getBatchNumber());
         item.setCategory(category);
@@ -30,12 +72,9 @@ public class SupplyItemService {
         item.setExpirationDate(dto.getExpirationDate());
         item.setHazardClass(dto.getHazardClass());
         item.setStorageConditions(dto.getStorageConditions());
-        item.setStatus(ItemStatus.IN_STOCK);
-        return toDTO(itemRepository.save(item));
+        // Статус при простому оновленні не чіпаємо або залишаємо як є, якщо не передано інше
     }
-    public List<SupplyItemResponseDTO> getAll() {
-        return itemRepository.findAll().stream().map(this::toDTO).collect(Collectors.toList());
-    }
+
     private SupplyItemResponseDTO toDTO(SupplyItem item) {
         SupplyItemResponseDTO dto = new SupplyItemResponseDTO();
         dto.setId(item.getId());
@@ -49,6 +88,7 @@ public class SupplyItemService {
         dto.setStatus(item.getStatus());
         dto.setCreatedAt(item.getCreatedAt());
         dto.setUpdatedAt(item.getUpdatedAt());
+
         SupplyCategory cat = item.getCategory();
         SupplyCategoryResponseDTO catDto = new SupplyCategoryResponseDTO();
         catDto.setId(cat.getId());
@@ -57,6 +97,7 @@ public class SupplyItemService {
         catDto.setDescription(cat.getDescription());
         catDto.setRequiresColdStorage(cat.getRequiresColdStorage());
         dto.setCategory(catDto);
+        
         return dto;
     }
 }
